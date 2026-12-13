@@ -80,13 +80,14 @@ EOF
   "$AR" rcs "$prefix/lib/libtalloc.a" "$work/talloc-2.5.0"/bin/default/talloc*.o
 
   source="$work/proot-5.1.107.105"
+  sed -i '/#include <stdlib.h>/a #include <string.h>' "$source/src/extension/ashmem_memfd/ashmem_memfd.c"
   make -C "$source/src" clean
   make -C "$source/src" -j"$jobs" \
     CC="$CC" LD="$CC" \
     OBJCOPY="$toolchain/llvm-objcopy" \
     OBJDUMP="$toolchain/llvm-objdump" \
     STRIP="$toolchain/llvm-strip" \
-    CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072 -DVERSION=\\\"5.1.107.105\\\" -include string.h -I$prefix/include -I$source/src" \
+    CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072 -DVERSION=\\\"5.1.107.105\\\" -I$prefix/include -I$source/src" \
     CFLAGS="-Wall -Wextra -O2" \
     LDFLAGS="-L$prefix/lib -ltalloc -Wl,-z,noexecstack"
 
