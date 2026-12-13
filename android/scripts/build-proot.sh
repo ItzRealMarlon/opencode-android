@@ -77,7 +77,9 @@ EOF
     make -j"$jobs"
   )
   cp "$work/talloc-2.5.0/talloc.h" "$prefix/include/"
-  "$AR" rcs "$prefix/lib/libtalloc.a" "$work/talloc-2.5.0"/bin/default/talloc*.o
+  "$AR" rcs "$prefix/lib/libtalloc.a" \
+    "$work/talloc-2.5.0"/bin/default/talloc*.o \
+    "$work/talloc-2.5.0"/bin/default/lib/replace/*.o
 
   source="$work/proot-5.1.107.105"
   sed -i '/#include <stdlib.h>/a #include <string.h>' "$source/src/extension/ashmem_memfd/ashmem_memfd.c"
