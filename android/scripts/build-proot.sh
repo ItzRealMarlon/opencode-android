@@ -76,7 +76,7 @@ EOF
       --cross-answers="$work/talloc-$target-answers"
     make -j"$jobs"
   )
-  cp "$work/talloc-2.5.0/include/talloc.h" "$prefix/include/"
+  cp "$work/talloc-2.5.0/talloc.h" "$prefix/include/"
   "$AR" rcs "$prefix/lib/libtalloc.a" "$work/talloc-2.5.0"/bin/default/talloc*.o
 
   source="$work/proot-5.1.107.105"
