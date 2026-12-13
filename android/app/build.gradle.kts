@@ -9,7 +9,7 @@ val releaseStorePassword = providers.environmentVariable("ANDROID_STORE_PASSWORD
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 val opencodeVersion = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"")
-    .find(file("../package.json").readText())
+    .find(file("../../package.json").readText())
     ?.groupValues
     ?.get(1)
     ?: error("Could not read the OpenCode version from package.json.")
