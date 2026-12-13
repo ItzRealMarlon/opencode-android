@@ -1,14 +1,21 @@
 # OpenCode for Android
 
-This is an Android client for the OpenCode server. The app uses a dark interface by default and can connect to an already-running server over HTTPS, or to a server on the same device over loopback HTTP.
+This is an Android app for OpenCode. It includes an app-managed local server runtime (no Termux), uses a dark interface by default, and can also connect to an existing server over HTTPS.
 
-The OpenCode server runtime is not yet bundled in the Android app. This build therefore connects to a server that is already running; it does not install or launch Termux. A native on-device server needs Android-compatible builds of the upstream runtime and its process/PTY dependencies.
+On the first local-server start, the app downloads a pinned Debian Linux root filesystem and Bun, verifies their SHA-256 hashes, installs the matching OpenCode CLI and development tools, then starts the server in a foreground service on loopback. This needs an internet connection and substantial free space (allow about 1 GB); later starts reuse the installed runtime. 64-bit ARM and x86_64 devices are supported.
 
-The client permits cleartext HTTP only to `127.0.0.1` and `localhost`; remote server URLs must use HTTPS. The app stores the server URL and project directory but keeps the password in memory.
+Use **Import project** to copy a folder selected through Android's system picker into app storage. The local server works on that copy at `/workspace`; **Export changes** copies files back to the selected folder. Remote server URLs must use HTTPS; cleartext HTTP is allowed only for loopback. The app stores the server URL and project folder selection but keeps the password in memory.
 
 ## Build the Android client
 
-Open this `android/` directory in Android Studio and run the `app` configuration. The app requires Android 8.0 (API 26) or newer.
+The app requires Android 8.0 (API 26) or newer. Generate the Android-native PRoot executable before building; the script downloads pinned PRoot and talloc sources, verifies their checksums, and cross-compiles both supported ABIs with the Android NDK:
+
+```sh
+ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash scripts/build-proot.sh
+./gradlew :app:assembleDebug
+```
+
+The GitHub Actions workflow runs these steps for debug and release builds.
 
 ### Repeatable release signing
 

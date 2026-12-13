@@ -1,8 +1,12 @@
 package ai.opencode.android
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +87,7 @@ private fun OpenCodeApp() {
     val scope = rememberCoroutineScope()
     val sessions = remember { mutableStateListOf<SessionItem>() }
     val messages = remember { mutableStateListOf<ChatItem>() }
+    val runtimeStatus by RuntimeState.status.collectAsState()
     var serverUrl by remember { mutableStateOf(preferences.getString("server", LOCAL_SERVER_URL) ?: LOCAL_SERVER_URL) }
     var password by remember { mutableStateOf("") }
     var workspaceDirectory by remember { mutableStateOf(preferences.getString("directory", "") ?: "") }
@@ -89,6 +96,53 @@ private fun OpenCodeApp() {
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var projectName by remember { mutableStateOf(preferences.getString("project_name", null)) }
+    var confirmProjectReplace by remember { mutableStateOf(false) }
+
+    val projectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                busy = true
+                error = null
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                    withContext(Dispatchers.IO) { ProjectStorage.import(context, uri) }
+                    projectName = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)?.name
+                    preferences.edit()
+                        .putString("project_uri", uri.toString())
+                        .putString("project_name", projectName)
+                        .apply()
+                    workspaceDirectory = "/workspace"
+                } catch (failure: Exception) {
+                    error = failure.message ?: "Could not import the selected project folder."
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    fun exportProject() {
+        val uri = preferences.getString("project_uri", null)?.let(Uri::parse)
+        if (uri == null) {
+            error = "Import a project folder before exporting changes."
+            return
+        }
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                withContext(Dispatchers.IO) { ProjectStorage.export(context, uri) }
+            } catch (failure: Exception) {
+                error = failure.message ?: "Could not export project changes."
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     fun loadSessions(client: OpenCodeApi) {
         scope.launch {
@@ -122,6 +176,22 @@ private fun OpenCodeApp() {
     }
 
     OpenCodeTheme {
+        if (confirmProjectReplace) {
+            AlertDialog(
+                onDismissRequest = { confirmProjectReplace = false },
+                title = { Text("Replace current project?") },
+                text = { Text("Export any unexported changes first. Importing another folder replaces the current app copy.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmProjectReplace = false
+                        projectPicker.launch(null)
+                    }) { Text("Choose folder") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmProjectReplace = false }) { Text("Cancel") }
+                },
+            )
+        }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
@@ -160,9 +230,21 @@ private fun OpenCodeApp() {
                     onPasswordChange = { password = it },
                     workspaceDirectory = workspaceDirectory,
                     onWorkspaceDirectoryChange = { workspaceDirectory = it },
+                    projectName = projectName,
+                    runtimeStatus = runtimeStatus,
                     busy = busy,
                     error = error,
                     modifier = Modifier.padding(padding),
+                    onStartLocal = {
+                        serverUrl = LOCAL_SERVER_URL
+                        workspaceDirectory = "/workspace"
+                        EmbeddedServer.start(context)
+                    },
+                    onStopLocal = { EmbeddedServer.stop(context) },
+                    onImportProject = {
+                        if (projectName == null) projectPicker.launch(null) else confirmProjectReplace = true
+                    },
+                    onExportProject = ::exportProject,
                     onConnect = {
                         scope.launch {
                             busy = true
@@ -267,9 +349,15 @@ private fun ConnectionScreen(
     onPasswordChange: (String) -> Unit,
     workspaceDirectory: String,
     onWorkspaceDirectoryChange: (String) -> Unit,
+    projectName: String?,
+    runtimeStatus: RuntimeStatus,
     busy: Boolean,
     error: String?,
     modifier: Modifier = Modifier,
+    onStartLocal: () -> Unit,
+    onStopLocal: () -> Unit,
+    onImportProject: () -> Unit,
+    onExportProject: () -> Unit,
     onConnect: () -> Unit,
 ) {
     Column(
@@ -328,10 +416,35 @@ private fun ConnectionScreen(
             ) {
                 Text("LOCAL SERVER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(
-                    "The in-app server runtime is not included in this build yet.",
+                    runtimeStatus.detail,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                Text(
+                    "The first start downloads about 80 MB and installs OpenCode (${BuildConfig.OPENCODE_VERSION}) plus development tools. Allow about 1 GB free space.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = if (runtimeStatus.phase == RuntimePhase.RUNNING) onStopLocal else onStartLocal,
+                        enabled = runtimeStatus.phase != RuntimePhase.SETUP && runtimeStatus.phase != RuntimePhase.STARTING,
+                    ) {
+                        Text(if (runtimeStatus.phase == RuntimePhase.RUNNING) "Stop server" else "Start local server")
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("PROJECT FILES", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                projectName ?: "No project folder imported",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onImportProject, enabled = !busy) { Text("Import project") }
+                TextButton(onClick = onExportProject, enabled = !busy && projectName != null) { Text("Export changes") }
             }
         }
         Text("SERVER ADDRESS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -374,7 +487,7 @@ private fun ConnectionScreen(
             Text(if (busy) "Connecting…" else "Connect", fontWeight = FontWeight.SemiBold)
         }
         Text(
-            "This app connects to an existing server. A bundled on-device server is still being developed.",
+            "Project files are copied into app storage. Export changes to write them back to the selected folder.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
