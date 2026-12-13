@@ -1,14 +1,10 @@
 package ai.opencode.android
 
 import android.os.Bundle
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,14 +17,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -37,10 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,10 +57,11 @@ private const val LOCAL_SERVER_URL = "http://127.0.0.1:4096"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(12, 11, 15)
+        window.navigationBarColor = android.graphics.Color.rgb(12, 11, 15)
         setContent { OpenCodeApp() }
     }
 }
-
 private data class SessionItem(
     val id: String,
     val title: String,
@@ -103,7 +105,6 @@ private fun OpenCodeApp() {
             }
         }
     }
-
     fun loadMessages(client: OpenCodeApi, session: SessionItem) {
         scope.launch {
             busy = true
@@ -120,65 +121,9 @@ private fun OpenCodeApp() {
         }
     }
 
-    fun startLocalServer() {
-        scope.launch {
-            busy = true
-            error = null
-            try {
-                TermuxServer.start(context, workspaceDirectory.ifBlank { "/storage/emulated/0/Documents" })
-                val client = OpenCodeApi(LOCAL_SERVER_URL, password)
-                var sessionsResult: List<SessionItem>? = null
-                var lastFailure: Exception? = null
-                for (attempt in 0 until 40) {
-                    try {
-                        sessionsResult = withContext(Dispatchers.IO) { client.sessions() }
-                        break
-                    } catch (failure: Exception) {
-                        lastFailure = failure
-                        kotlinx.coroutines.delay(1500)
-                    }
-                }
-                val result = sessionsResult
-                    ?: throw IllegalStateException(lastFailure?.message ?: "The local server did not start.")
-                api = client
-                sessions.clear()
-                sessions.addAll(result)
-                preferences.edit()
-                    .putString("server", LOCAL_SERVER_URL)
-                    .putString("directory", workspaceDirectory.trim())
-                    .apply()
-            } catch (failure: Exception) {
-                error = if (failure is SecurityException) {
-                    "Check OpenCode's Run commands in Termux permission and allow external commands in Termux settings."
-                } else {
-                    failure.message ?: "Could not start the local server."
-                }
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    val runCommandPermission = "com.termux.permission.RUN_COMMAND"
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startLocalServer()
-        else error = "Grant OpenCode the Run commands in Termux permission in Android app settings."
-    }
-
-    fun requestLocalServerStart() {
-        if (!TermuxServer.isInstalled(context)) {
-            error = "Install Termux and prepare the local OpenCode server first. See the Android README."
-            return
-        }
-        if (ContextCompat.checkSelfPermission(context, runCommandPermission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            permissionLauncher.launch(runCommandPermission)
-            return
-        }
-        startLocalServer()
-    }
-
-    MaterialTheme {
+    OpenCodeTheme {
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
                     title = { Text(selected?.title ?: "OpenCode") },
@@ -200,6 +145,10 @@ private fun OpenCodeApp() {
                             }) { Text("Disconnect") }
                         }
                     },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
                 )
             },
         ) { padding ->
@@ -248,7 +197,6 @@ private fun OpenCodeApp() {
                             }
                         }
                     },
-                    onStartLocal = { requestLocalServerStart() },
                 )
             } else if (selected == null) {
                 SessionListScreen(
@@ -323,37 +271,86 @@ private fun ConnectionScreen(
     error: String?,
     modifier: Modifier = Modifier,
     onConnect: () -> Unit,
-    onStartLocal: () -> Unit,
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("Connect to OpenCode running on this device", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text("Start a local server with Termux, or connect to a server that is already running. Remote servers must use HTTPS.")
-        Spacer(Modifier.height(24.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.height(52.dp),
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Text(
+                        "O",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Column {
+                Text("OpenCode", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("Your coding workspace", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Connect to a server",
+                style = MaterialTheme.typography.headlineSmall,
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Continue with an OpenCode server. Remote connections must use HTTPS.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("LOCAL SERVER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    "The in-app server runtime is not included in this build yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Text("SERVER ADDRESS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = serverUrl,
             onValueChange = onServerUrlChange,
             label = { Text("Server URL") },
-            placeholder = { Text("http://127.0.0.1:4096") },
+            placeholder = { Text("https://opencode.example.com") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = workspaceDirectory,
             onValueChange = onWorkspaceDirectoryChange,
-            label = { Text("Project directory on the server (optional)") },
-            placeholder = { Text("/storage/emulated/0/Documents/MyProject") },
+            label = { Text("Project directory (optional)") },
+            placeholder = { Text("/workspace/project") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = password,
             onValueChange = onPasswordChange,
@@ -363,17 +360,24 @@ private fun ConnectionScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         if (error != null) {
-            Spacer(Modifier.height(12.dp))
             Text(error, color = MaterialTheme.colorScheme.error)
         }
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onConnect, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) "Connecting…" else "Connect")
+        Button(
+            onClick = onConnect,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+            Text(if (busy) "Connecting…" else "Connect", fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onStartLocal, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) "Starting local server…" else "Start local server in Termux")
-        }
+        Text(
+            "This app connects to an existing server. A bundled on-device server is still being developed.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -553,31 +557,4 @@ private class OpenCodeApi(
             connection.disconnect()
         }
     }
-}
-
-private object TermuxServer {
-    fun isInstalled(context: Context) = try {
-        context.packageManager.getPackageInfo("com.termux", 0)
-        true
-    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
-        false
-    }
-
-    fun start(context: Context, directory: String) {
-        val run = "export PATH=\"\$HOME/.bun/bin:\$PATH\"; cd ${quote(directory)} && " +
-            "exec opencode serve --hostname 127.0.0.1 --port 4096"
-        val intent = Intent("com.termux.RUN_COMMAND")
-            .setComponent(ComponentName("com.termux", "com.termux.app.RunCommandService"))
-            .putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
-            .putExtra(
-                "com.termux.RUN_COMMAND_ARGUMENTS",
-                arrayOf("-lc", "proot-distro login debian -- bash -lc ${quote(run)}"),
-            )
-            .putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
-            .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-        context.startService(intent)
-    }
-
-    private fun quote(value: String) = "'${value.replace("'", "'\\''")}'"
-
 }
